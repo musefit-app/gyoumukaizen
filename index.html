@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>スタッフ業務分析・効率化ダッシュボード</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #fafaf9;
+            color: #44403c;
+        }
+
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 500px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 350px;
+        }
+
+        .custom-shadow {
+            box-shadow: 0 4px 20px -2px rgba(120, 113, 108, 0.1), 0 2px 8px -2px rgba(120, 113, 108, 0.05);
+        }
+
+        .card {
+            background: white;
+            border-radius: 1rem;
+            border: 1px solid #e7e5e4;
+            transition: all 0.3s ease;
+        }
+
+        .nav-active {
+            background-color: #f5f5f4;
+            color: #78716c;
+            font-weight: 700;
+            border-left: 4px solid #a8a29e;
+        }
+
+        /* スマホ用の横スクロール非表示設定 */
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f5f5f4;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #d6d3d1;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <!-- Chosen Palette: Warm Stone & Harmony (ベース: stone-50, アクセント: stone-600, 補助: emerald-500/rose-400) -->
+    
+    <!-- Application Structure Plan: 
+         1. 概要（Executive Summary）: 全スタッフの平均負荷と主要な改善インパクトを表示。
+         2. スタッフ別詳細（Staff Insights）: サイドナビでスタッフを切り替え、個別の時間配分、タスクリスト、具体的な改善アクションを提示。
+         3. ボトルネック分析: 全社で共通して重い「MTG準備」や「連絡業務」を抽出して横断表示。
+         4. アクションプランナー: カテゴリ別の改善ステップを整理。
+         この構造により、管理者は「誰を助けるべきか」と「どのシステムを導入すべきか」を同時に判断できる。 -->
+
+    <!-- Visualization & Content Choices: 
+         - 全体俯瞰: 積み上げ棒グラフ（Chart.js）で実労働時間内の「定例・非定例・残り」を比較。
+         - スタッフ詳細: ドーナツグラフ（Chart.js）で業務カテゴリの比率を可視化。
+         - タスクリスト: HTMLテーブル + Tailwindで改善優先度をカラーラベル表示。
+         - 改善シミュレーション: JS計算により、改善後の「創出セッション数」を動的に表示。
+         - 確認事項: SVG/Mermaid不使用。Chart.jsはCanvasレンダリングを利用。 -->
+
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+    <div class="flex flex-col md:flex-row min-h-screen">
+        <!-- Sidebar Navigation -->
+        <aside class="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-stone-200 md:sticky md:top-0 md:h-screen z-10 flex flex-col">
+            <div class="p-4 md:p-6">
+                <h1 class="text-xl font-bold text-stone-800 tracking-tight">業務分析 Dashboard</h1>
+                <p class="text-xs text-stone-500 mt-1 hidden md:block">Personnel Task Optimization</p>
+            </div>
+            <nav class="flex overflow-x-auto md:block px-3 pb-2 md:pb-0 space-x-2 md:space-x-0 md:space-y-1 hide-scrollbar" id="main-nav">
+                <div class="flex-shrink-0 md:w-full">
+                    <button onclick="switchTab('overview')" class="nav-active w-full text-left px-4 py-2 md:py-3 rounded-lg text-sm transition-colors mb-1" id="btn-overview">全体サマリー</button>
+                </div>
+                <div class="hidden md:block pt-4 pb-2 px-4 text-[10px] font-bold text-stone-400 uppercase tracking-widest">Staff Profiles</div>
+                <div id="staff-nav-list" class="flex md:block space-x-2 md:space-x-0 md:space-y-1">
+                    <!-- Dynamic Staff Buttons -->
+                </div>
+                <div class="hidden md:block pt-4 pb-2 px-4 text-[10px] font-bold text-stone-400 uppercase tracking-widest">Strategy</div>
+                <div class="flex-shrink-0 md:w-full">
+                    <button onclick="switchTab('strategy')" class="w-full text-left px-4 py-2 md:py-3 rounded-lg text-sm text-stone-600 hover:bg-stone-100 transition-colors" id="btn-strategy">改善案</button>
+                </div>
+            </nav>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 p-4 md:p-8 overflow-y-auto">
+            <!-- Header Section -->
+            <header class="mb-8 flex justify-between items-end">
+                <div>
+                    <h2 id="page-title" class="text-2xl font-bold text-stone-800">全体サマリー</h2>
+                    <p id="page-desc" class="text-stone-500 text-sm mt-1">全スタッフの業務負荷状況と効率化の余地を俯瞰します。</p>
+                </div>
+                <div class="hidden sm:block text-right">
+                    <span class="text-xs font-medium text-stone-400 block mb-1 uppercase tracking-tighter">Current Status</span>
+                    <span class="px-3 py-1 bg-stone-100 text-stone-600 rounded-full text-xs font-bold border border-stone-200">Analysis Data: June 2026</span>
+                </div>
+            </header>
+
+            <!-- Tab Content: Overview -->
+            <section id="tab-overview" class="tab-content space-y-6">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="card p-6 flex flex-col justify-center">
+                        <span class="text-stone-400 text-xs font-bold uppercase">全社平均 定例業務</span>
+                        <div class="flex items-baseline mt-2">
+                            <span class="text-4xl font-bold text-stone-800" id="avg-routine">21.4</span>
+                            <span class="text-stone-500 ml-1 text-sm">h/月</span>
+                        </div>
+                        <p class="text-xs text-stone-400 mt-2">※フルタイム・時短合算平均</p>
+                    </div>
+                    <div class="card p-6 flex flex-col justify-center border-l-4 border-l-rose-300">
+                        <span class="text-stone-400 text-xs font-bold uppercase">最大ボトルネック</span>
+                        <div class="mt-2">
+                            <span class="text-lg font-bold text-stone-700 block">米田店長: フード返信</span>
+                            <span class="text-2xl font-bold text-rose-500">20.0</span>
+                            <span class="text-stone-500 ml-1 text-sm font-normal">h/月</span>
+                        </div>
+                    </div>
+                    <div class="card p-6 flex flex-col justify-center border-l-4 border-l-emerald-300">
+                        <span class="text-stone-400 text-xs font-bold uppercase">期待される改善効果</span>
+                        <div class="mt-2">
+                            <span class="text-lg font-bold text-stone-700 block">全社月間 創出セッション数</span>
+                            <span class="text-2xl font-bold text-emerald-500" id="total-saved-sessions">85</span>
+                            <span class="text-stone-500 ml-1 text-sm font-normal">枠分 / 月</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card p-6">
+                    <h3 class="font-bold text-stone-700 mb-6">全スタッフの業務構成（月間労働時間 120h〜160h）</h3>
+                    <div class="chart-container h-80 max-h-96 max-w-full">
+                        <canvas id="allStaffChart"></canvas>
+                    </div>
+                    <p class="text-[11px] text-stone-400 mt-4 leading-relaxed italic">
+                        ※「セッション可能時間」は、定例・非定例業務を除いた理論上の最大稼働枠です。マネジメント層（藤原・来栖）は組織開発等の役割を含みます。
+                    </p>
+                </div>
+            </section>
+
+            <!-- Tab Content: Staff Detail (Template will be populated by JS) -->
+            <section id="tab-staff" class="tab-content hidden space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="card p-6">
+                        <div class="flex justify-between items-start mb-4">
+                            <h3 class="font-bold text-stone-700 text-lg">業務構成比率</h3>
+                            <span id="staff-role-badge" class="px-2 py-0.5 bg-stone-100 text-stone-500 text-[10px] font-bold rounded">ROLE</span>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="staffDetailChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="card p-6 flex flex-col">
+                        <h3 class="font-bold text-stone-700 mb-4">改善ポテンシャル</h3>
+                        <div class="space-y-6 flex-1 justify-center flex flex-col">
+                            <div class="bg-stone-50 p-4 rounded-xl border border-stone-100">
+                                <div class="flex justify-between items-end mb-2">
+                                    <span class="text-xs font-bold text-stone-400 uppercase">現状の非セッション時間</span>
+                                    <span class="text-xl font-bold text-stone-700" id="current-overhead">0 h</span>
+                                </div>
+                                <div class="w-full bg-stone-200 h-2 rounded-full overflow-hidden">
+                                    <div id="overhead-bar" class="bg-stone-400 h-full transition-all duration-1000" style="width: 0%"></div>
+                                </div>
+                            </div>
+                            <div class="bg-emerald-50 p-4 rounded-xl border border-emerald-100">
+                                <div class="flex justify-between items-end mb-2">
+                                    <span class="text-xs font-bold text-emerald-600 uppercase">効率化による創出可能時間</span>
+                                    <span class="text-xl font-bold text-emerald-600" id="potential-saving">0 h</span>
+                                </div>
+                                <div class="text-xs text-emerald-700 leading-relaxed font-medium">
+                                    このスタッフはシステム化とAI導入により、月間で <span class="font-bold underline" id="extra-sessions">0</span> 回のセッション枠を増やすことが可能です。
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card overflow-hidden">
+                    <div class="px-6 py-4 border-b border-stone-100 bg-stone-50/50">
+                        <h3 class="font-bold text-stone-700">業務明細と改善案</h3>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead>
+                                <tr class="bg-white text-stone-400 text-[10px] uppercase font-bold tracking-wider">
+                                    <th class="px-6 py-3">分類</th>
+                                    <th class="px-6 py-3">業務内容</th>
+                                    <th class="px-6 py-3">所要時間</th>
+                                    <th class="px-6 py-3">具体的な改善提案</th>
+                                </tr>
+                            </thead>
+                            <tbody id="task-list-body" class="divide-y divide-stone-100">
+                                <!-- Dynamic Rows -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Tab Content: Strategy -->
+            <section id="tab-strategy" class="tab-content hidden space-y-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="card p-6">
+                        <div class="flex items-center space-x-3 mb-6">
+                            <div class="w-8 h-8 bg-stone-800 text-white rounded-lg flex items-center justify-center font-bold">1</div>
+                            <h3 class="font-bold text-lg">「資料作成」の禁止とBI化</h3>
+                        </div>
+                        <p class="text-sm text-stone-600 leading-relaxed mb-4">
+                            城山・米田・藤原が費やしている計 <span class="font-bold">約20時間</span> のMTG準備・集計作業を撤廃します。
+                        </p>
+                        <ul class="space-y-2">
+                            <li class="flex items-start space-x-2 text-xs text-stone-500">
+                                <span class="text-stone-800 font-bold">●</span>
+                                <span>Googleスプレッドシート等で数値入力をシステム化。</span>
+                            </li>
+                            <li class="flex items-start space-x-2 text-xs text-stone-500">
+                                <span class="text-stone-800 font-bold">●</span>
+                                <span>会議は「資料を作る場」から「ダッシュボードを見る場」へ変える。</span>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div class="card p-6 border-rose-100 bg-rose-50/10">
+                        <div class="flex items-center space-x-3 mb-6">
+                            <div class="w-8 h-8 bg-rose-500 text-white rounded-lg flex items-center justify-center font-bold">2</div>
+                            <h3 class="font-bold text-lg">AIによるフード返信の半自動化</h3>
+                        </div>
+                        <p class="text-sm text-stone-600 leading-relaxed mb-4">
+                            米田店長の月20時間を <span class="font-bold text-rose-600">5時間へ圧縮</span> します。
+                        </p>
+                        <ul class="space-y-2">
+                            <li class="flex items-start space-x-2 text-xs text-stone-500">
+                                <span class="text-rose-500 font-bold">●</span>
+                                <span>ChatGPT等のAPI連携ツールを活用し、下書きを自動生成。</span>
+                            </li>
+                            <li class="flex items-start space-x-2 text-xs text-stone-500">
+                                <span class="text-rose-500 font-bold">●</span>
+                                <span>人間は「最終確認と承認」のみに集中する。</span>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div class="card p-6">
+                        <div class="flex items-center space-x-3 mb-6">
+                            <div class="w-8 h-8 bg-stone-800 text-white rounded-lg flex items-center justify-center font-bold">3</div>
+                            <h3 class="font-bold text-lg">バックオフィス業務の切り出し</h3>
+                        </div>
+                        <p class="text-sm text-stone-600 leading-relaxed mb-4">
+                            経営層・店長から「事務・経理」を解放します。
+                        </p>
+                        <ul class="space-y-2">
+                            <li class="flex items-start space-x-2 text-xs text-stone-500">
+                                <span class="text-stone-800 font-bold">●</span>
+                                <span>小口現金・レシート整理を事務スタッフまたはBPOへ移行。</span>
+                            </li>
+                            <li class="flex items-start space-x-2 text-xs text-stone-500">
+                                <span class="text-stone-800 font-bold">●</span>
+                                <span>予約システム（STORES等）の回数券管理機能をフル活用し、手動管理を廃止。</span>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div class="card p-6">
+                        <div class="flex items-center space-x-3 mb-6">
+                            <div class="w-8 h-8 bg-stone-800 text-white rounded-lg flex items-center justify-center font-bold">4</div>
+                            <h3 class="font-bold text-lg">非定例業務の「型」作成</h3>
+                        </div>
+                        <p class="text-sm text-stone-600 leading-relaxed mb-4">
+                            不定期に発生する大きな負荷（5-10h）を最小化します。
+                        </p>
+                        <ul class="space-y-2">
+                            <li class="flex items-start space-x-2 text-xs text-stone-500">
+                                <span class="text-stone-800 font-bold">●</span>
+                                <span>イベント・研修の準備フローをマニュアル化（標準化）。</span>
+                            </li>
+                            <li class="flex items-start space-x-2 text-xs text-stone-500">
+                                <span class="text-stone-800 font-bold">●</span>
+                                <span>過去のPOP素材や研修スライドをテンプレート化して再利用。</span>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        const staffData = [
+            {
+                id: 'ami',
+                name: '城山 亜美',
+                role: 'Leglab28 (時短)',
+                totalHours: 120,
+                routineHours: 9.1,
+                irregularHours: 0,
+                tasks: [
+                    { type: '定例', title: '毎週のMTG準備', time: 6, suggestion: 'ダッシュボード化でゼロ化' },
+                    { type: '定例', title: '月末入力・顧客数確認', time: 1, suggestion: '自動集計へ移行' },
+                    { type: '定例', title: '次月売上見込み', time: 1, suggestion: '同上' },
+                    { type: '定例', title: 'Legシフト調整', time: 1, suggestion: 'システム連携' },
+                    { type: '定例', title: '備品発注', time: 0.1, suggestion: '維持' }
+                ],
+                potentialSaving: 7.5
+            },
+            {
+                id: 'izumi',
+                name: '高梨 いずみ',
+                role: 'Leglab28 (フル)',
+                totalHours: 160,
+                routineHours: 10.5,
+                irregularHours: 0,
+                tasks: [
+                    { type: '定例', title: '回数券管理', time: 4, suggestion: 'システム管理へ移行（手作業廃止）' },
+                    { type: '定例', title: 'インスタ更新', time: 4, suggestion: '自動連携ツール検討' },
+                    { type: '定例', title: '優先予約連絡', time: 1.5, suggestion: '自動配信ツール導入' },
+                    { type: '定例', title: 'シフト入力', time: 1, suggestion: '維持' }
+                ],
+                potentialSaving: 6.5
+            },
+            {
+                id: 'rie',
+                name: '三島 里恵',
+                role: 'MOB LAB (時短)',
+                totalHours: 120,
+                routineHours: 5,
+                irregularHours: 7.5,
+                tasks: [
+                    { type: '定例', title: '週の進捗報告', time: 4, suggestion: 'チャット報告テンプレ化' },
+                    { type: '定例', title: '優先予約連絡', time: 1, suggestion: '維持' },
+                    { type: '非定例', title: 'イベント準備', time: 7.5, suggestion: 'マニュアル化で半減可能' }
+                ],
+                potentialSaving: 5.5
+            },
+            {
+                id: 'sakura',
+                name: '沖盛 さくら',
+                role: 'MUSE FIT (フル)',
+                totalHours: 160,
+                routineHours: 15,
+                irregularHours: 0,
+                tasks: [
+                    { type: '定例', title: '備品管理', time: 4, suggestion: '発注点管理で月1hへ削減' },
+                    { type: '定例', title: '育成・MTG・面談', time: 10, suggestion: '投資時間のため維持' },
+                    { type: '定例', title: '誕生日案内', time: 1, suggestion: '自動配信化' }
+                ],
+                potentialSaving: 4
+            },
+            {
+                id: 'mizuki',
+                name: '米田 瑞姫',
+                role: 'MUSE FIT 店長',
+                totalHours: 160,
+                routineHours: 46,
+                irregularHours: 8,
+                tasks: [
+                    { type: '定例', title: 'フード返信', time: 20, suggestion: 'AI導入により15h削減' },
+                    { type: '定例', title: '進捗共有・MTG準備', time: 10, suggestion: '資料作成の禁止・BI化' },
+                    { type: '定例', title: '各種事務（シフト・回数券）', time: 15, suggestion: '自動化ツール導入' },
+                    { type: '非定例', title: 'イベント・POP・入会対応', time: 8, suggestion: 'ペーパーレス・テンプレ化' },
+                    { type: '定例', title: '店長MTG', time: 1, suggestion: '維持' }
+                ],
+                potentialSaving: 35
+            },
+            {
+                id: 'serika',
+                name: '藤原 芹花',
+                role: 'COO (経営)',
+                totalHours: 160,
+                routineHours: 29,
+                irregularHours: 7.5,
+                tasks: [
+                    { type: '定例', title: '経理・突合・現金管理', time: 8, suggestion: 'BPOまたは自動連携' },
+                    { type: '定例', title: 'MTG・フィードバック', time: 15, suggestion: '短縮・チャット代替' },
+                    { type: '定例', title: '面談・人事', time: 6, suggestion: '維持' },
+                    { type: '非定例', title: '全体研修準備', time: 7.5, suggestion: 'マニュアル化' }
+                ],
+                potentialSaving: 12
+            },
+            {
+                id: 'kana',
+                name: '来栖 かな',
+                role: '事業部長 (経営)',
+                totalHours: 160,
+                routineHours: 41,
+                irregularHours: 11,
+                tasks: [
+                    { type: '定例', title: '組織・継続率・MTG', time: 30, suggestion: 'チャット報告によるMTG半減' },
+                    { type: '定例', title: '採用・育成', time: 8, suggestion: '維持' },
+                    { type: '非定例', title: '人事考課・研修準備', time: 11, suggestion: '基準明確化・テンプレ化' },
+                    { type: '定例', title: '部長面談', time: 3, suggestion: '維持' }
+                ],
+                potentialSaving: 20
+            }
+        ];
+
+        let allStaffChart = null;
+        let staffDetailChart = null;
+
+        function init() {
+            renderNav();
+            renderOverview();
+            window.addEventListener('resize', () => {
+                if(allStaffChart) allStaffChart.resize();
+                if(staffDetailChart) staffDetailChart.resize();
+            });
+        }
+
+        function renderNav() {
+            const list = document.getElementById('staff-nav-list');
+            staffData.forEach(staff => {
+                const btn = document.createElement('button');
+                btn.id = `btn-${staff.id}`;
+                btn.className = "flex-shrink-0 md:w-full text-left px-4 py-2 rounded-lg text-sm text-stone-600 hover:bg-stone-100 transition-colors whitespace-nowrap";
+                btn.innerText = staff.name;
+                btn.onclick = () => switchTab('staff', staff.id);
+                list.appendChild(btn);
+            });
+        }
+
+        function switchTab(tabId, staffId = null) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+            document.querySelectorAll('#main-nav button').forEach(b => b.classList.remove('nav-active'));
+            
+            const targetTab = document.getElementById(`tab-${tabId}`);
+            targetTab.classList.remove('hidden');
+
+            if(tabId === 'overview') {
+                document.getElementById('btn-overview').classList.add('nav-active');
+                document.getElementById('page-title').innerText = '全体サマリー';
+                document.getElementById('page-desc').innerText = '全スタッフの業務負荷状況と効率化の余地を俯瞰します。';
+                // グラフが消えるのを防ぐため、画面が表示されてから描画するようタイミングを調整
+                setTimeout(renderOverview, 50);
+            } else if(tabId === 'strategy') {
+                document.getElementById('btn-strategy').classList.add('nav-active');
+                document.getElementById('page-title').innerText = '改善アクション案';
+                document.getElementById('page-desc').innerText = '全社的に導入すべき仕組みとシステム戦略。';
+            } else if(tabId === 'staff' && staffId) {
+                document.getElementById(`btn-${staffId}`).classList.add('nav-active');
+                const staff = staffData.find(s => s.id === staffId);
+                document.getElementById('page-title').innerText = `${staff.name} 業務分析`;
+                document.getElementById('page-desc').innerText = `${staff.role} としての現在の時間配分と改善余地。`;
+                // グラフが消えるのを防ぐため、画面が表示されてから描画するようタイミングを調整
+                setTimeout(() => renderStaffDetail(staff), 50);
+            }
+        }
+
+        function renderOverview() {
+            const ctx = document.getElementById('allStaffChart').getContext('2d');
+            if(allStaffChart) allStaffChart.destroy();
+
+            const labels = staffData.map(s => s.name);
+            const routineData = staffData.map(s => s.routineHours);
+            const irregularData = staffData.map(s => s.irregularHours);
+            const sessionData = staffData.map(s => s.totalHours - (s.routineHours + s.irregularHours));
+
+            allStaffChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: '定例業務 (h)', data: routineData, backgroundColor: '#78716c' },
+                        { label: '非定例 (h)', data: irregularData, backgroundColor: '#d6d3d1' },
+                        { label: 'セッション可能 (h)', data: sessionData, backgroundColor: '#f5f5f4', borderColor: '#e7e5e4', borderWidth: 1 }
+                    ]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { stacked: true, max: 160, grid: { display: false } },
+                        y: { stacked: true, grid: { display: false } }
+                    },
+                    plugins: {
+                        legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } },
+                        tooltip: { mode: 'index', intersect: false }
+                    }
+                }
+            });
+
+            const totalSaved = staffData.reduce((acc, curr) => acc + curr.potentialSaving, 0);
+            document.getElementById('total-saved-sessions').innerText = Math.floor(totalSaved);
+            const avgRoutine = staffData.reduce((acc, curr) => acc + curr.routineHours, 0) / staffData.length;
+            document.getElementById('avg-routine').innerText = avgRoutine.toFixed(1);
+        }
+
+        function renderStaffDetail(staff) {
+            const ctx = document.getElementById('staffDetailChart').getContext('2d');
+            if(staffDetailChart) staffDetailChart.destroy();
+
+            const sessionTime = staff.totalHours - (staff.routineHours + staff.irregularHours);
+            
+            staffDetailChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['定例業務', '非定例業務', 'セッション枠'],
+                    datasets: [{
+                        data: [staff.routineHours, staff.irregularHours, sessionTime],
+                        backgroundColor: ['#78716c', '#d6d3d1', '#f5f5f4'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '70%',
+                    plugins: {
+                        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } }
+                    }
+                }
+            });
+
+            document.getElementById('staff-role-badge').innerText = staff.role;
+            const overhead = staff.routineHours + staff.irregularHours;
+            document.getElementById('current-overhead').innerText = `${overhead.toFixed(1)} h`;
+            const overheadPercent = (overhead / staff.totalHours) * 100;
+            document.getElementById('overhead-bar').style.width = `${overheadPercent}%`;
+            document.getElementById('potential-saving').innerText = `${staff.potentialSaving} h`;
+            document.getElementById('extra-sessions').innerText = Math.floor(staff.potentialSaving);
+
+            const tbody = document.getElementById('task-list-body');
+            tbody.innerHTML = '';
+            staff.tasks.forEach(task => {
+                const row = document.createElement('tr');
+                const badgeColor = task.type === '定例' ? 'bg-stone-100 text-stone-600' : 'bg-stone-50 text-stone-400';
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded ${badgeColor} text-[10px] font-bold">${task.type}</span></td>
+                    <td class="px-6 py-4 font-medium text-stone-700">${task.title}</td>
+                    <td class="px-6 py-4 text-stone-500 font-mono">${task.time}h</td>
+                    <td class="px-6 py-4 text-stone-500 italic">${task.suggestion}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
